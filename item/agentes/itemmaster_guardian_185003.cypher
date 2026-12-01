@@ -78,3 +78,26 @@ CREATE (pc:ItemSKU {
 (mb)-[:REQUIRES]->(cpu),
 (mb)-[:REQUIRES]->(ram),
 (mb)-[:REQUIRES]->(ssd);
+
+// =====================================================================
+// Fase 2: Consultas de Validación (Detección de Ciclos, Where-Used y Alertas)
+// =====================================================================
+
+// 4. Detección de ciclos en la estructura BOM (Integridad DAG)
+MATCH path = (n:ItemSKU)-[:REQUIRES*]->(n)
+RETURN path AS CicloDetectado;
+
+// 5. Consulta inversa (Where-Used / DFS) antes de dar de baja un componente
+MATCH (padre:ItemSKU)-[:REQUIRES*]->(hijo:ItemSKU {sku: 'CPU-RYZEN-7'})
+RETURN hijo.sku AS Componente, collect(DISTINCT padre.sku) AS EquiposAfectados;
+
+// 6. Detección de SKUs inactivos u obsoletos referenciados en un BOM activo
+MATCH (padre:ItemSKU {estado: 'Activo'})-[:REQUIRES*]->(hijo:ItemSKU)
+WHERE hijo.estado <> 'Activo'
+RETURN padre.sku AS EquipoActivo, hijo.sku AS ComponenteInvalido, hijo.estado AS EstadoActual;
+
+// 7. Monitoreo de UmbralAlertaTemprana (Propuesta de mejora al esquema)
+MATCH (i:ItemSKU)
+WHERE i.stockActual <= i.umbralAlertaTemprana
+RETURN i.sku AS SKU, i.stockActual AS StockActual, i.umbralAlertaTemprana AS UmbralAlerta, i.safetyStock AS SafetyStock
+ORDER BY i.stockActual ASC;

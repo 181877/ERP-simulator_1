@@ -4,7 +4,8 @@ Matrícula: 185003
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+import os
+from typing import Dict, List, Tuple, Set
 
 
 @dataclass
@@ -88,6 +89,74 @@ class ItemMasterGuardian:
 
         return False, f"[BLOQUEO LÓGICO] Movimiento rechazado para {sku}: {', '.join(motivos)}."
 
+    # ------------------------------------------------------------------
+    # ALGORITMO 2: BÚSQUEDA EN PROFUNDIDAD (DFS)
+    # 1) Rastrea dependencias directas/indirectas antes de dar de baja un SKU.
+    # 2) Detecta ciclos infinitos en la estructura BOM (integridad DAG).
+    # ------------------------------------------------------------------
+    def rastrear_dependencias_dfs(self, sku_objetivo: str) -> List[str]:
+        """Devuelve todos los SKUs padres (directos e indirectos) que dependen del SKU objetivo."""
+        # Construimos el grafo inverso: Hijo -> Padres
+        grafo_inverso: Dict[str, List[str]] = {k: [] for k in self.grafo_bom}
+        for padre, hijos in self.grafo_bom.items():
+            for hijo in hijos:
+                grafo_inverso.setdefault(hijo, []).append(padre)
+
+        visitados: Set[str] = set()
+        dependientes: List[str] = []
+
+        def dfs(nodo: str):
+            for padre in grafo_inverso.get(nodo, []):
+                if padre not in visitados:
+                    visitados.add(padre)
+                    dependientes.append(padre)
+                    dfs(padre)
+
+        dfs(sku_objetivo)
+        return dependientes
+
+    def detectar_ciclos_dfs(self) -> Tuple[bool, List[str]]:
+        """Verifica mediante DFS con estados (0=no visitado, 1=en ruta, 2=completado) si hay ciclos."""
+        estado: Dict[str, int] = {nodo: 0 for nodo in self.grafo_bom}
+        ciclo_detectado: List[str] = []
+
+        def dfs(nodo: str, ruta: List[str]) -> bool:
+            estado[nodo] = 1
+            for vecino in self.grafo_bom.get(nodo, []):
+                if estado.get(vecino, 0) == 1:
+                    ciclo_detectado.extend(ruta[ruta.index(vecino):] + [vecino])
+                    return True
+                if estado.get(vecino, 0) == 0:
+                    if dfs(vecino, ruta + [vecino]):
+                        return True
+            estado[nodo] = 2
+            return False
+
+        for nodo in self.grafo_bom:
+            if estado[nodo] == 0:
+                if dfs(nodo, [nodo]):
+                    return True, ciclo_detectado
+        return False, []
+
+    def validar_en_neo4j(self):
+        """Modo híbrido: si Neo4j está disponible (GitHub Actions), ejecuta el grafo y consultas Cypher."""
+        uri = os.getenv("NEO4J_URI", "bolt://localhost:7687")
+        user = os.getenv("NEO4J_USER", "neo4j")
+        password = os.getenv("NEO4J_PASSWORD", "password")
+
+        try:
+            from neo4j import GraphDatabase
+
+            with GraphDatabase.driver(uri, auth=(user, password)) as driver:
+                with driver.session() as session:
+                    # Verifica si existen ciclos en Neo4j
+                    res_ciclos = session.run("MATCH p=(n:ItemSKU)-[:REQUIRES*]->(n) RETURN p LIMIT 1")
+                    if res_ciclos.single():
+                        print("[NEO4J - ALERTA] Ciclo detectado en el grafo de Neo4j.")
+                    else:
+                        print("[NEO4J - OK] Grafo validado como DAG sin ciclos en Neo4j.")
+        except Exception:
+            print("[MODO LOCAL] Neo4j no activo en esta terminal; validación ejecutada en grafo en memoria.")
 
 if __name__ == "__main__":
     agente = ItemMasterGuardian()
@@ -103,3 +172,20 @@ if __name__ == "__main__":
     for sku, qty in pruebas:
         _, mensaje = agente.validar_transaccion_model_checking(sku, qty)
         print(mensaje)
+
+    print("\n--- FASE 2: BÚSQUEDA EN PROFUNDIDAD (DFS) E INTEGRIDAD BOM ---")
+    for sku_baja in ["CPU-RYZEN-7", "GAMING-PC-01"]:
+        deps = agente.rastrear_dependencias_dfs(sku_baja)
+        if deps:
+            print(f"[BLOQUEO BAJA] No se puede eliminar {sku_baja}. Dependencias activas (DFS): {deps}")
+        else:
+            print(f"[OK BAJA] {sku_baja} no tiene padres dependientes. Baja segura.")
+
+    hay_ciclo, ruta_ciclo = agente.detectar_ciclos_dfs()
+    if hay_ciclo:
+        print(f"[ALERTA CICLO] Referencia circular detectada: {' -> '.join(ruta_ciclo)}")
+    else:
+        print("[OK DAG] Estructura BOM libre de ciclos infinitos.")
+
+    agente.validar_en_neo4j()
+    
