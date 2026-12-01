@@ -1,11 +1,10 @@
 """
 Agente 2: ItemMaster Guardian & Inventory Optimizer
 Matrícula: 185003
-
 """
 
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 
 @dataclass
@@ -57,7 +56,50 @@ class ItemMasterGuardian:
             )
         print("=" * 70)
 
+    # ALGORITMO 1: MODEL CHECKING (Lógica Proposicional)
+    # Regla KB: TransaccionValida <=> Existe(sku) ∧ Activo(sku) ∧ ¬InventarioNegativo(sku, qty)
+    
+    def validar_transaccion_model_checking(self, sku: str, cantidad_salida: int) -> Tuple[bool, str]:
+        existe = sku in self.catalogo
+        if not existe:
+            return False, f"[BLOQUEO LÓGICO] SKU '{sku}' no existe en el catálogo maestro."
+
+        item = self.catalogo[sku]
+        es_activo = item.estado == "Activo"
+        sin_inventario_negativo = (item.stock_actual - cantidad_salida) >= 0
+
+        # Evaluación proposicional: P ∧ Q ∧ R
+        if es_activo and sin_inventario_negativo:
+            stock_restante = item.stock_actual - cantidad_salida
+            if stock_restante <= item.umbral_alerta_temprana:
+                return True, (
+                    f"[OK + ALERTA TEMPRANA] Movimiento permitido para {sku}. "
+                    f"Stock restante ({stock_restante}) <= UmbralAlertaTemprana ({item.umbral_alerta_temprana})."
+                )
+            return True, f"[OK] Movimiento válido para {sku}. Stock restante: {stock_restante}."
+
+        motivos = []
+        if not es_activo:
+            motivos.append(f"estado='{item.estado}' (debe ser 'Activo')")
+        if not sin_inventario_negativo:
+            motivos.append(
+                f"inventario negativo (stock={item.stock_actual}, salida={cantidad_salida})"
+            )
+
+        return False, f"[BLOQUEO LÓGICO] Movimiento rechazado para {sku}: {', '.join(motivos)}."
+
 
 if __name__ == "__main__":
     agente = ItemMasterGuardian()
     agente.mostrar_resumen_catalogo()
+
+    print("\n--- FASE 1: MODEL CHECKING (Lógica Proposicional) ---")
+    pruebas = [
+        ("MB-B650", 2),       # Válido normal
+        ("CPU-RYZEN-7", 2),   # Válido pero dispara Alerta Temprana
+        ("PSU-750W", 1),      # Bloqueado por Obsoleto
+        ("GPU-RTX", 5),       # Bloqueado por Bloqueado + Inventario Negativo
+    ]
+    for sku, qty in pruebas:
+        _, mensaje = agente.validar_transaccion_model_checking(sku, qty)
+        print(mensaje)
