@@ -89,11 +89,10 @@ class ItemMasterGuardian:
 
         return False, f"[BLOQUEO LÓGICO] Movimiento rechazado para {sku}: {', '.join(motivos)}."
 
-    # ------------------------------------------------------------------
     # ALGORITMO 2: BÚSQUEDA EN PROFUNDIDAD (DFS)
     # 1) Rastrea dependencias directas/indirectas antes de dar de baja un SKU.
     # 2) Detecta ciclos infinitos en la estructura BOM (integridad DAG).
-    # ------------------------------------------------------------------
+
     def rastrear_dependencias_dfs(self, sku_objetivo: str) -> List[str]:
         """Devuelve todos los SKUs padres (directos e indirectos) que dependen del SKU objetivo."""
         # Construimos el grafo inverso: Hijo -> Padres
@@ -158,6 +157,44 @@ class ItemMasterGuardian:
         except Exception:
             print("[MODO LOCAL] Neo4j no activo en esta terminal; validación ejecutada en grafo en memoria.")
 
+    # ALGORITMO 3: BÚSQUEDA LOCAL (HILL CLIMBING CON RESTRICCIONES DE LEAD TIME)
+    # Ajusta incrementalmente el UmbralAlertaTemprana para minimizar el riesgo
+    # de desabasto durante el tiempo de entrega del proveedor.
+
+    def optimizar_umbral_hill_climbing(self, sku: str) -> Tuple[int, int, str]:
+        item = self.catalogo[sku]
+        umbral_inicial = item.umbral_alerta_temprana
+
+        # Meta ideal: cubrir el consumo durante el Lead Time + Safety Stock
+        objetivo_ideal = item.safety_stock + (item.consumo_diario * item.lead_time_dias)
+        limite_inferior = item.safety_stock + 1
+
+        def costo(umbral: int) -> int:
+            # Penalizamos fuerte si baja del límite seguro
+            if umbral < limite_inferior:
+                return 10_000 + abs(umbral - objetivo_ideal)
+            return abs(umbral - objetivo_ideal)
+
+        actual = umbral_inicial
+        while True:
+            vecinos = [actual - 1, actual + 1]
+            mejor_vecino = min(vecinos, key=costo)
+            if costo(mejor_vecino) < costo(actual):
+                actual = mejor_vecino
+            else:
+                break
+
+        item.umbral_alerta_temprana = actual
+        if actual != umbral_inicial:
+            msg = (
+                f"[OPTIMIZADO] {sku}: Umbral ajustado de {umbral_inicial} -> {actual} "
+                f"(LeadTime={item.lead_time_dias}d, Consumo={item.consumo_diario}/d, Safety={item.safety_stock})."
+            )
+        else:
+            msg = f"[ÓPTIMO] {sku}: Umbral ({actual}) ya se encuentra calibrado."
+        return umbral_inicial, actual, msg
+
+
 if __name__ == "__main__":
     agente = ItemMasterGuardian()
     agente.mostrar_resumen_catalogo()
@@ -188,4 +225,10 @@ if __name__ == "__main__":
         print("[OK DAG] Estructura BOM libre de ciclos infinitos.")
 
     agente.validar_en_neo4j()
-    
+
+    print("\n--- FASE 3: OPTIMIZACIÓN DE UMBRALES (HILL CLIMBING + LEAD TIME) ---")
+    for sku in ["MB-B650", "CPU-RYZEN-7", "SSD-1TB-NVME"]:
+        _, _, msg = agente.optimizar_umbral_hill_climbing(sku)
+        print(msg)
+
+
