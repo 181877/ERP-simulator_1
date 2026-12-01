@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/185003
+      - feature/185003-ia
     paths:
       - "item/agentes/**"
       - ".github/workflows/itemmaster_guardian_185003.yml"
