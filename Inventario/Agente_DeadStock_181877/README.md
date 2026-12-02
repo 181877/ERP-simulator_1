@@ -136,4 +136,3 @@ pytest -v
 ### Knowledge Graph en Neo4j Aura (29 nodos, 44 relaciones)
 ![Grafo en Neo4j](evidencias/grafos_neo4j.png)
 ![Neo4j](evidencias/neo4.png)
-
