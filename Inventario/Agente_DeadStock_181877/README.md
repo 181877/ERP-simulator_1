@@ -126,7 +126,13 @@ pytest -v
 
 ## Evidencias
 
-- `evidencias/grafo_neo4j.png` – grafo en Neo4j Browser (consulta C6)
-- `evidencias/ejecucion_agente.png` – salida de `python agente.py`
-- `evidencias/alertas_neo4j.png` – alertas en Neo4j (consulta C5)
-- `evidencias/pruebas.png` – salida de `pytest -v`
+### Ejecución del agente (modo demostración)
+![Reporte del agente](evidencias/ejecucion_agente_1.png)
+![Decisiones y resumen](evidencias/ejecucion_agente_2.png)
+
+### Pruebas aprobadas (11 passed)
+![Pruebas](evidencias/pruebas.png)
+
+### Knowledge Graph en Neo4j Aura (29 nodos, 44 relaciones)
+![Grafo en Neo4j](evidencias/grafos_neo4j.png)
+![Neo4j](evidencias/neo4.png)
